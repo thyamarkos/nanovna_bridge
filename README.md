@@ -1,0 +1,164 @@
+# NanoVNA-H4 WiFi Bridge
+
+Firmware for a Seeed XIAO ESP32-C6 that connects to the UART of a NanoVNA-H4 and serves live S11 measurements to a browser. No app or PC software needed.
+
+- SWR and Smith charts, with impedance at the best match and at a marker
+- SWR ≤ 2 band edges and bandwidth
+- Presets from 80 m to 70 cm, or a custom range from 10 kHz to 1.5 GHz
+- Reference trace for before/after comparison
+- NanoVNA battery, firmware and calibration status
+- UART terminal view with log export
+
+```
+Browser <--WiFi/HTTP--> XIAO ESP32-C6 <--UART 115200 8N1--> NanoVNA-H4
+```
+
+## Requirements
+
+- NanoVNA-H4 with [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) (it must have the `CONFIG > CONNECTION` menu)
+- Seeed XIAO ESP32-C6 and a USB-C data cable
+- Three thin wires and a soldering iron
+- Arduino IDE 2.x or `arduino-cli`, with the `esp32` core by Espressif, version 3.x (builds with 3.3.12)
+
+No extra Arduino libraries are needed.
+
+## 1. Software installation
+
+### Configure
+
+The folder must be named `nanovna_bridge`, same as the `.ino` file.
+
+```bash
+cd nanovna_bridge
+cp config.example.h config.h
+```
+
+Edit `config.h`:
+
+| Setting | Meaning |
+|---|---|
+| `WIFI_SSID`, `WIFI_PASS` | Your network (2.4 GHz only) |
+| `AP_SSID`, `AP_PASS` | Fallback access point; the password needs at least 8 characters |
+| `HOSTNAME` | mDNS name: `nanovna` gives `http://nanovna.local` |
+| `RX_PIN`, `TX_PIN` | UART pins on the XIAO |
+| `BAUD` | Must match `SERIAL SPEED` on the H4 |
+
+`config.h` is in `.gitignore` because it holds your WiFi password.
+
+### Build and upload: arduino-cli
+
+```bash
+URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core update-index --additional-urls "$URL"
+arduino-cli core install esp32:esp32 --additional-urls "$URL"
+
+arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C6 .
+arduino-cli board list                      # find the port
+arduino-cli upload --fqbn esp32:esp32:XIAO_ESP32C6 -p /dev/ttyACM0 .
+arduino-cli monitor -p /dev/ttyACM0 -c baudrate=115200
+```
+
+### Build and upload: Arduino IDE
+
+1. In `File > Preferences`, add this to the additional boards manager URLs:
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+2. In `Boards Manager`, install **esp32 by Espressif Systems**, 3.x.
+3. Open `nanovna_bridge.ino`, select the **XIAO_ESP32C6** board and its port.
+4. Upload, then open the Serial Monitor at 115200.
+
+On Linux, a "permission denied" error on the port means your user is not in the `dialout` group:
+
+```bash
+sudo usermod -aG dialout "$USER"            # then log out and back in
+```
+
+If the upload can't connect, hold **BOOT** on the XIAO while plugging in USB, then retry.
+
+### Check WiFi
+
+The serial monitor prints the address when the bridge connects, and every 30 s after that:
+
+```
+Connected to: MyNetwork
+IP:  192.168.1.50
+URL: http://192.168.1.50  or  http://nanovna.local
+```
+
+After three failed attempts the bridge starts its own access point (`AP_SSID`) and prints the reason and the address to use.
+
+## 2. Hardware UART setup
+
+### Wiring
+
+Turn the H4 off and unplug both USB cables before opening the case. Disconnect the battery before soldering.
+
+The H4 board has UART pads marked `UART_TX` and `UART_RX`. TX and RX are crossed:
+
+| NanoVNA-H4 | XIAO ESP32-C6 | Direction |
+|---|---|---|
+| `UART_TX` | `D7` (GPIO17, RX) | H4 → bridge |
+| `UART_RX` | `D6` (GPIO16, TX) | bridge → H4 |
+| `GND` | `GND` | common ground |
+
+- Users on the NanoVNA list [report these pads as group **P3**](https://groups.io/g/nanovna-users/topic/84294099) on some board revisions. The position and order may differ on yours: follow the silkscreen labels, not the pad order.
+- Check the ground pad for continuity with an SMA connector shell.
+- Both sides use 3.3 V logic, so no level shifter is needed. Do not connect a 5 V or RS-232 adapter: the ESP32-C6 pins are not 5 V tolerant.
+- Keep the wires short and away from the RF section.
+
+### Power
+
+Power the XIAO from its own USB-C port (charger or power bank). Leave any supply pad on the H4 unconnected: its voltage and current rating are not documented here, and the ESP32-C6 draws high current peaks when WiFi transmits.
+
+### NanoVNA settings
+
+On the H4 screen:
+
+1. `CONFIG > CONNECTION > SERIAL SPEED`: select **115200** (the firmware default is 38400).
+2. `CONFIG > CONNECTION > CONNECTION`: tap until it shows **SERIAL**.
+3. `CONFIG > SAVE CONFIG`, so the settings survive a power cycle.
+
+In SERIAL mode the H4 no longer answers commands over USB. To use NanoVNA-Saver or similar over USB, switch `CONNECTION` back to **USB**.
+
+## 3. Usage
+
+1. Calibrate the H4 for the range you want to measure. The bridge does not calibrate.
+2. Power on the H4 and the bridge.
+3. Open `http://nanovna.local`, or the IP address if mDNS doesn't work on your device.
+4. Pick a band, or enter a range in MHz and press **Set**.
+
+Tap the SWR chart to place a marker. **Ref** freezes the current trace for comparison; press it again to remove it. Tap the battery bar for the status page.
+
+## HTTP API
+
+| Request | Result |
+|---|---|
+| `GET /data` | Last sweep as JSON: `seq`, `start`, `stop`, `s11` as `[re, im]` pairs |
+| `GET /status` | H4 and bridge status as JSON; `?refresh=1` asks the H4 again |
+| `GET /log?since=<pos>` | UART traffic after `pos`; the next position is in the `X-Pos` header |
+| `POST /set` | Form fields `start`, `stop` (Hz) and `n` (11 to 201 points) |
+
+```bash
+curl -d 'start=14000000&stop=14350000&n=101' http://nanovna.local/set
+curl http://nanovna.local/data
+```
+
+There is no authentication or TLS. Use it on a trusted network and don't expose it to the internet.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Page stays on `waiting for NanoVNA...` | H4 on, `CONNECTION` set to `SERIAL`, speed 115200, TX/RX crossed, common ground |
+| `## timeout: check wiring...` in the terminal | Same as above; the terminal shows only `>>` lines when nothing comes back |
+| Garbage characters in the terminal | `SERIAL SPEED` and `BAUD` differ |
+| `## incomplete sweep` | Loose or long wires, poor ground |
+| Works until the H4 is restarted | `SAVE CONFIG` was skipped |
+| `STALE: no new sweeps` | H4 turned off, or a wire came loose |
+| `bridge unreachable` | XIAO power and WiFi; look for the fallback access point |
+| `nanovna.local` not found | Use the IP address from the serial monitor or router |
+
+## License
+
+Copyright (C) 2026 YO3EDC
+
+Licensed under the GNU General Public License, version 3. See [LICENSE](LICENSE). This program comes with ABSOLUTELY NO WARRANTY.

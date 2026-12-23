@@ -1,0 +1,24 @@
+# WiFi credentials: copy config.example.h to config.h
+config.h
+
+# Arduino / PlatformIO build output
+build/
+.pio/
+*.bin
+*.elf
+*.map
+*.hex
+
+# Exported UART logs
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Local tooling
+.remember/
+.claude/
