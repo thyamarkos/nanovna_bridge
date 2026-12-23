@@ -2,6 +2,8 @@
 
 Firmware for a Seeed XIAO ESP32-C6 that connects to the UART of a NanoVNA-H4 and serves live S11 measurements to a browser. No app or PC software needed.
 
+![Bridge in its case on the back of a NanoVNA-H4, connected by three wires](resources/Finished%20installation.png)
+
 - SWR and Smith charts, with impedance at the best match and at a marker
 - SWR ≤ 2 band edges and bandwidth
 - Presets from 80 m to 70 cm, or a custom range from 10 kHz to 1.5 GHz
@@ -17,7 +19,7 @@ Browser <--WiFi/HTTP--> XIAO ESP32-C6 <--UART 115200 8N1--> NanoVNA-H4
 
 - NanoVNA-H4 with [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) (it must have the `CONFIG > CONNECTION` menu)
 - Seeed XIAO ESP32-C6 and a USB-C data cable
-- Three thin wires and a soldering iron
+- 3-pin 2.54 mm header, three thin wires and a soldering iron
 - Arduino IDE 2.x or `arduino-cli`, with the `esp32` core by Espressif, version 3.x (builds with 3.3.12)
 
 No extra Arduino libraries are needed.
@@ -92,7 +94,11 @@ After three failed attempts the bridge starts its own access point (`AP_SSID`) a
 
 Turn the H4 off and unplug both USB cables before opening the case. Disconnect the battery before soldering.
 
-The H4 board has UART pads marked `UART_TX` and `UART_RX`. TX and RX are crossed:
+The UART is on pad group **P3**, next to the USB-C connector. On board v4.3 the pads are, from the battery side towards USB-C: `VCC`, `VDD`, `PA4`, `UART_TX`, `UART_RX`, `GND`. Solder a 3-pin header to the last three:
+
+![NanoVNA-H4 board v4.3 with a 3-pin header on the UART_TX, UART_RX and GND pads of P3](resources/NanoVNA%20with%20UART%20header%20installed.png)
+
+TX and RX are crossed:
 
 | NanoVNA-H4 | XIAO ESP32-C6 | Direction |
 |---|---|---|
@@ -100,14 +106,14 @@ The H4 board has UART pads marked `UART_TX` and `UART_RX`. TX and RX are crossed
 | `UART_RX` | `D6` (GPIO16, TX) | bridge → H4 |
 | `GND` | `GND` | common ground |
 
-- Users on the NanoVNA list [report these pads as group **P3**](https://groups.io/g/nanovna-users/topic/84294099) on some board revisions. The position and order may differ on yours: follow the silkscreen labels, not the pad order.
+- On other board revisions the position and order may differ: follow the silkscreen labels.
 - Check the ground pad for continuity with an SMA connector shell.
 - Both sides use 3.3 V logic, so no level shifter is needed. Do not connect a 5 V or RS-232 adapter: the ESP32-C6 pins are not 5 V tolerant.
 - Keep the wires short and away from the RF section.
 
 ### Power
 
-Power the XIAO from its own USB-C port (charger or power bank). Leave any supply pad on the H4 unconnected: its voltage and current rating are not documented here, and the ESP32-C6 draws high current peaks when WiFi transmits.
+Power the XIAO from its own USB-C port (charger or power bank). Leave the `VCC` and `VDD` pads on P3 unconnected: their voltage and current ratings are not documented here, and the ESP32-C6 draws high current peaks when WiFi transmits.
 
 ### NanoVNA settings
 
