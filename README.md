@@ -17,7 +17,9 @@ Browser <--WiFi/HTTP--> XIAO ESP32-C6 <--UART 115200 8N1--> NanoVNA-H4
 
 ## Requirements
 
-- NanoVNA-H4 with [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) (it must have the `CONFIG > CONNECTION` menu)
+- NanoVNA-H4 with one of:
+  - DipStick DT-2.01 or later, built with the serial port enabled (`make TARGET=F303 PCLINK=1`, from the `h4-pclink` branch)
+  - [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) with the `CONFIG > CONNECTION` menu
 - Seeed XIAO ESP32-C6 and a USB-C data cable
 - 3-pin 2.54 mm header, three thin wires and a soldering iron
 - Arduino IDE 2.x or `arduino-cli`, with the `esp32` core by Espressif, version 3.x (builds with 3.3.12)
@@ -43,7 +45,7 @@ Edit `config.h`:
 | `AP_SSID`, `AP_PASS` | Fallback access point; the password needs at least 8 characters |
 | `HOSTNAME` | mDNS name: `nanovna` gives `http://nanovna.local` |
 | `RX_PIN`, `TX_PIN` | UART pins on the XIAO |
-| `BAUD` | Must match `SERIAL SPEED` on the H4 |
+| `BAUD` | Must match the serial speed set on the H4 |
 
 `config.h` is in `.gitignore` because it holds your WiFi password.
 
@@ -115,7 +117,23 @@ TX and RX are crossed:
 
 Power the XIAO from its own USB-C port (charger or power bank). Leave the `VCC` and `VDD` pads on P3 unconnected: their voltage and current ratings are not documented here, and the ESP32-C6 draws high current peaks when WiFi transmits.
 
-### NanoVNA settings
+### NanoVNA settings: DipStick
+
+In `Settings` on the H4:
+
+1. **Serial speed**: press until it shows **115200** (the default is 38400).
+2. **PC link**: press until it shows **Serial port**.
+
+Both are saved as you change them. If your build has no **Serial speed** row, set the speed over USB before changing **PC link**. Open the H4's USB serial port in a terminal and send:
+
+```
+usart_cfg 115200
+saveconfig
+```
+
+While **PC link** is on **Serial port**, USB programs such as NanoVNA-Saver get no answer. Set it back to **USB** to use them.
+
+### NanoVNA settings: DiSlord firmware
 
 On the H4 screen:
 
@@ -127,7 +145,7 @@ In SERIAL mode the H4 no longer answers commands over USB. To use NanoVNA-Saver 
 
 ## 3. Usage
 
-1. Calibrate the H4 for the range you want to measure. The bridge does not calibrate.
+1. Calibrate the H4 for the range you want to measure. The bridge does not calibrate: it uses the calibration currently loaded on the H4. DipStick loads one per band, so select the same band on the H4 as in the browser.
 2. Power on the H4 and the bridge.
 3. Open `http://nanovna.local`, or the IP address if mDNS doesn't work on your device.
 4. Pick a band, or enter a range in MHz and press **Set**.
@@ -154,11 +172,11 @@ There is no authentication or TLS. Use it on a trusted network and don't expose 
 
 | Symptom | Check |
 |---|---|
-| Page stays on `waiting for NanoVNA...` | H4 on, `CONNECTION` set to `SERIAL`, speed 115200, TX/RX crossed, common ground |
+| Page stays on `waiting for NanoVNA...` | H4 on and set to its serial port (`PC link` or `CONNECTION`), speed 115200, TX/RX crossed, common ground |
 | `## timeout: check wiring...` in the terminal | Same as above; the terminal shows only `>>` lines when nothing comes back |
-| Garbage characters in the terminal | `SERIAL SPEED` and `BAUD` differ |
+| Garbage characters in the terminal | The serial speed on the H4 and `BAUD` differ |
 | `## incomplete sweep` | Loose or long wires, poor ground |
-| Works until the H4 is restarted | `SAVE CONFIG` was skipped |
+| Works until the H4 is restarted | `SAVE CONFIG` (or `saveconfig`) was skipped |
 | `STALE: no new sweeps` | H4 turned off, or a wire came loose |
 | `bridge unreachable` | XIAO power and WiFi; look for the fallback access point |
 | `nanovna.local` not found | Use the IP address from the serial monitor or router |

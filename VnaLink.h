@@ -112,10 +112,14 @@ private:
   }
 
   // Data line: "<freq> <re> <im>". Echo and noise fail to parse.
+  // The decimal mark follows the H4's SEPARATOR setting. DipStick has no menu for it and can
+  // inherit "comma" from the stock firmware's saved flags, so accept both.
   void parsePoint() {
     unsigned long freq;
     float re, im;
     if (count_ >= reqPoints_) return;
+    for (size_t i = 0; i < len_; i++)
+      if (line_[i] == ',') line_[i] = '.';
     if (sscanf(line_, "%lu %f %f", &freq, &re, &im) != 3) return;
     re_[count_] = re;
     im_[count_] = im;
@@ -139,7 +143,7 @@ private:
     timeouts_++;
     busy_ = false;
     send("");
-    note("timeout: check wiring, baud and CONNECTION=SERIAL");
+    note("timeout: check wiring, baud and that the H4 is set to its serial port");
   }
 
   void publish() {

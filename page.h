@@ -276,13 +276,18 @@ class StatusView {
     const mv = parseInt(d.vbat, 10);
     return d.age_vbat >= 0 && d.age_vbat < 45 && mv > 0 ? new Battery(mv) : null;
   }
+  // DipStick keeps the NanoVNA-D number in "version"; its own is only in "info".
+  firmware(d) {
+    const dt = /\bDT-[\d.]+/.exec(d.info || '');
+    return dt ? `DipStick ${dt[0]} (NanoVNA-D ${d.version || '?'})` : d.version || '--';
+  }
   show(d) {
     const b = this.battery(d);
     this.showBar(b);
     this.rows('vnaRows', {
       'Battery voltage': b ? `${b.volts()} (${b.mv} mV)` : '--',
       'Charge (estimate)': b ? b.percent() + ' %' : '--',
-      'Firmware': d.version || '--', 'Calibration': d.cal || 'none reported',
+      'Firmware': this.firmware(d), 'Calibration': d.cal || 'none reported',
       'Bandwidth': d.bandwidth || '--',
       'Last reply': d.age_vbat < 0 ? 'never' : d.age_vbat + ' s ago' });
     $('vnaInfo').textContent = d.info || 'no info received';
