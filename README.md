@@ -62,6 +62,40 @@ arduino-cli upload --fqbn esp32:esp32:XIAO_ESP32C6 -p /dev/ttyACM0 .
 arduino-cli monitor -p /dev/ttyACM0 -c baudrate=115200
 ```
 
+### Back up and restore
+
+Set these first, with your own port:
+
+```bash
+FQBN=esp32:esp32:XIAO_ESP32C6
+PORT=/dev/ttyACM0
+```
+
+**Keep a build.** This saves the compiled firmware, so you can go back to it later without the source or a rebuild:
+
+```bash
+arduino-cli compile --fqbn $FQBN --output-dir backup/build .                 # back up
+arduino-cli upload --fqbn $FQBN -p $PORT --input-dir backup/build .          # restore
+```
+
+**Copy the whole flash.** This saves whatever is on the XIAO now, including saved settings, even if you don't have its source. `arduino-cli` can't read flash, so this uses the `esptool` (v5) that comes with the `esp32` core:
+
+```bash
+ESPTOOL=$(find "$(arduino-cli config get directories.data)/packages/esp32/tools/esptool_py" \
+  -type f -name esptool | sort -V | tail -1)
+
+# back up all 4 MB
+mkdir -p backup
+"$ESPTOOL" --chip esp32c6 --port $PORT read-flash 0 0x400000 backup/xiao-$(date +%F).bin
+
+# restore: overwrites the whole flash
+"$ESPTOOL" --chip esp32c6 --port $PORT write-flash 0 backup/xiao-2026-12-25.bin
+```
+
+Close the serial monitor first. Both commands restart the XIAO.
+
+Backups contain your WiFi password in plain text. `.gitignore` excludes these files; don't share them.
+
 ### Build and upload: Arduino IDE
 
 1. In `File > Preferences`, add this to the additional boards manager URLs:
