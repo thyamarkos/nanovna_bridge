@@ -45,7 +45,7 @@ Edit `config.h`:
 | `AP_SSID`, `AP_PASS` | Fallback access point; the password needs at least 8 characters |
 | `HOSTNAME` | mDNS name: `nanovna` gives `http://nanovna.local` |
 | `RX_PIN`, `TX_PIN` | UART pins on the XIAO |
-| `BAUD` | Must match the serial speed set on the H4 |
+| `BAUD` | Default UART speed. You can change it later on the status page |
 
 `config.h` is in `.gitignore` because it holds your WiFi password.
 
@@ -167,6 +167,10 @@ saveconfig
 
 While **PC link** is on **Serial port**, USB programs such as NanoVNA-Saver get no answer. Set it back to **USB** to use them.
 
+### NanoVNA settings: DipStick Lite (2.8" NanoVNA-H)
+
+Lite has a **PC link** row but no speed row, and its default speed is 38400. Set **PC link** to **serial port**, then pick 38400 on the bridge (see below). To use another speed, send the `usart_cfg` and `saveconfig` commands above over USB first.
+
 ### NanoVNA settings: DiSlord firmware
 
 On the H4 screen:
@@ -176,6 +180,10 @@ On the H4 screen:
 3. `CONFIG > SAVE CONFIG`, so the settings survive a power cycle.
 
 In SERIAL mode the H4 no longer answers commands over USB. To use NanoVNA-Saver or similar over USB, switch `CONNECTION` back to **USB**.
+
+### UART speed on the bridge
+
+Tap the battery bar and choose **UART speed**. It must match the speed set on the NanoVNA. The change takes effect at once and is kept after a restart.
 
 ## 3. Usage
 
@@ -194,6 +202,7 @@ Tap the SWR chart to place a marker. **Ref** freezes the current trace for compa
 | `GET /status` | H4 and bridge status as JSON; `?refresh=1` asks the H4 again |
 | `GET /log?since=<pos>` | UART traffic after `pos`; the next position is in the `X-Pos` header |
 | `POST /set` | Form fields `start`, `stop` (Hz) and `n` (11 to 201 points) |
+| `POST /baud` | Form field `baud` (9600 to 3000000); saved on the bridge |
 
 ```bash
 curl -d 'start=14000000&stop=14350000&n=101' http://nanovna.local/set
@@ -206,9 +215,9 @@ There is no authentication or TLS. Use it on a trusted network and don't expose 
 
 | Symptom | Check |
 |---|---|
-| Page stays on `waiting for NanoVNA...` | H4 on and set to its serial port (`PC link` or `CONNECTION`), speed 115200, TX/RX crossed, common ground |
+| Page stays on `waiting for NanoVNA...` | H4 on and set to its serial port (`PC link` or `CONNECTION`), same UART speed on both sides, TX/RX crossed, common ground |
 | `## timeout: check wiring...` in the terminal | Same as above; the terminal shows only `>>` lines when nothing comes back |
-| Garbage characters in the terminal | The serial speed on the H4 and `BAUD` differ |
+| Only dots or garbage in the terminal | UART speed differs: try the others on the status page. If none works, check that `D7` is on the TX pad and that GND is connected |
 | `## incomplete sweep` | Loose or long wires, poor ground |
 | Works until the H4 is restarted | `SAVE CONFIG` (or `saveconfig`) was skipped |
 | `STALE: no new sweeps` | H4 turned off, or a wire came loose |

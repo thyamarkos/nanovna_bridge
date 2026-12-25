@@ -1,6 +1,7 @@
 #pragma once
 #include <WiFi.h>
 #include <WebServer.h>
+#include "BaudStore.h"
 #include "VnaLink.h"
 #include "page.h"
 
@@ -14,6 +15,7 @@ public:
     server_.on("/log", [this] { sendLog(); });
     server_.on("/status", [this] { sendStatus(); });
     server_.on("/set", HTTP_POST, [this] { applySettings(); });
+    server_.on("/baud", HTTP_POST, [this] { applyBaud(); });
     server_.begin();
   }
 
@@ -37,7 +39,8 @@ private:
     if (server_.hasArg("refresh")) vna_.device().refresh();
     server_.sendHeader("Cache-Control", "no-store");
     server_.send(200, "application/json",
-                 String("{") + vna_.device().json() + "\"bridge\":{" + bridgeJson() + "}}");
+                 String("{") + vna_.device().json() + "\"baud\":" + String(vna_.baud()) +
+                 ",\"bridge\":{" + bridgeJson() + "}}");
   }
 
   String bridgeJson() {
@@ -62,6 +65,13 @@ private:
   void applySettings() {
     bool ok = vna_.configure(arg("start"), arg("stop"), arg("n"));
     server_.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "bad range");
+  }
+
+  void applyBaud() {
+    uint32_t baud = arg("baud");
+    bool ok = vna_.setBaud(baud);
+    if (ok) BaudStore::save(baud);
+    server_.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "bad speed");
   }
 
   uint32_t arg(const char* name) {
