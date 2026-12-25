@@ -9,16 +9,29 @@ class VnaLink {
 public:
   VnaLink(HardwareSerial& port, UartLog& uart) : port_(port), uart_(uart) {}
 
-  void begin() {
+  void begin(uint32_t baud) {
+    baud_ = baud;
     port_.setRxBufferSize(8192);
-    port_.begin(cfg::BAUD, SERIAL_8N1, cfg::RX_PIN, cfg::TX_PIN);
+    port_.begin(baud_, SERIAL_8N1, cfg::RX_PIN, cfg::TX_PIN);
     send("");
+  }
+
+  // Drops the command in progress and starts over at the new speed.
+  bool setBaud(uint32_t baud) {
+    if (baud < 9600 || baud > 3000000) return false;
+    baud_ = baud;
+    port_.updateBaudRate(baud_);
+    note(("UART speed " + String(baud_)).c_str());
+    busy_ = false;
+    device_.refresh();
+    send("");
+    return true;
   }
 
   void poll() {
     if (!busy_) next();
     while (busy_ && port_.available()) consume(receive());
-    if (busy_ && millis() - lastRx_ > cfg::TIMEOUT_MS) onTimeout();
+    if (busy_ && millis() - progressAt_ > cfg::TIMEOUT_MS) onTimeout();
   }
 
   // Takes effect from the next sweep.
@@ -38,12 +51,12 @@ public:
   uint32_t start() const { return start_; }
   uint32_t stop() const { return stop_; }
   uint16_t points() const { return points_; }
+  uint32_t baud() const { return baud_; }
 
 private:
   char receive() {
     char c = port_.read();
     uart_.add(c);
-    lastRx_ = millis();
     return c;
   }
 
@@ -59,7 +72,7 @@ private:
     query_ = query_ ? nullptr : device_.due();     // never two queries in a row
     if (query_) requestQuery();
     else requestSweep();
-    lastRx_ = millis();
+    progressAt_ = millis();
     busy_ = true;
   }
 
@@ -105,6 +118,7 @@ private:
     if (!echoed_) {
       size_t n = strlen(query_->cmd);
       echoed_ = len_ >= n && strcmp(line_ + len_ - n, query_->cmd) == 0;
+      if (echoed_) progressAt_ = millis();
     } else if (answer_.length() < 1024) {
       if (answer_.length()) answer_ += '\n';
       answer_ += line_;
@@ -112,14 +126,19 @@ private:
   }
 
   // Data line: "<freq> <re> <im>". Echo and noise fail to parse.
+  // The decimal mark follows the H4's SEPARATOR setting. DipStick has no menu for it and can
+  // inherit "comma" from the stock firmware's saved flags, so accept both.
   void parsePoint() {
     unsigned long freq;
     float re, im;
     if (count_ >= reqPoints_) return;
+    for (size_t i = 0; i < len_; i++)
+      if (line_[i] == ',') line_[i] = '.';
     if (sscanf(line_, "%lu %f %f", &freq, &re, &im) != 3) return;
     re_[count_] = re;
     im_[count_] = im;
     count_++;
+    progressAt_ = millis();
   }
 
   void finish() {
@@ -139,7 +158,7 @@ private:
     timeouts_++;
     busy_ = false;
     send("");
-    note("timeout: check wiring, baud and CONNECTION=SERIAL");
+    note("timeout: check wiring, UART speed and that the NanoVNA is set to its serial port");
   }
 
   void publish() {
@@ -169,9 +188,11 @@ private:
   String answer_;
   bool echoed_ = false;
   uint32_t timeouts_ = 0;
+  uint32_t baud_ = cfg::BAUD;
   uint32_t start_ = 6900000, stop_ = 7300000;      // 40 m
   uint16_t points_ = 101;
-  uint32_t reqStart_ = 0, reqStop_ = 0, lastRx_ = 0, seq_ = 0;
+  uint32_t reqStart_ = 0, reqStop_ = 0, seq_ = 0;
+  uint32_t progressAt_ = 0;                        // last understood reply; noise must not count
   uint16_t reqPoints_ = 0, count_ = 0;
   float re_[cfg::MAX_POINTS], im_[cfg::MAX_POINTS];
   char line_[128];

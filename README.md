@@ -17,7 +17,9 @@ Browser <--WiFi/HTTP--> XIAO ESP32-C6 <--UART 115200 8N1--> NanoVNA-H4
 
 ## Requirements
 
-- NanoVNA-H4 with [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) (it must have the `CONFIG > CONNECTION` menu)
+- NanoVNA-H4 with one of:
+  - DipStick DT-2.01 or later, built with the serial port enabled (`make TARGET=F303 PCLINK=1`, from the `h4-pclink` branch)
+  - [DiSlord firmware](https://github.com/DiSlord/NanoVNA-D) with the `CONFIG > CONNECTION` menu
 - Seeed XIAO ESP32-C6 and a USB-C data cable
 - 3-pin 2.54 mm header, three thin wires and a soldering iron
 - Arduino IDE 2.x or `arduino-cli`, with the `esp32` core by Espressif, version 3.x (builds with 3.3.12)
@@ -43,7 +45,7 @@ Edit `config.h`:
 | `AP_SSID`, `AP_PASS` | Fallback access point; the password needs at least 8 characters |
 | `HOSTNAME` | mDNS name: `nanovna` gives `http://nanovna.local` |
 | `RX_PIN`, `TX_PIN` | UART pins on the XIAO |
-| `BAUD` | Must match `SERIAL SPEED` on the H4 |
+| `BAUD` | Default UART speed. You can change it later on the status page |
 
 `config.h` is in `.gitignore` because it holds your WiFi password.
 
@@ -59,6 +61,40 @@ arduino-cli board list                      # find the port
 arduino-cli upload --fqbn esp32:esp32:XIAO_ESP32C6 -p /dev/ttyACM0 .
 arduino-cli monitor -p /dev/ttyACM0 -c baudrate=115200
 ```
+
+### Back up and restore
+
+Set these first, with your own port:
+
+```bash
+FQBN=esp32:esp32:XIAO_ESP32C6
+PORT=/dev/ttyACM0
+```
+
+**Keep a build.** This saves the compiled firmware, so you can go back to it later without the source or a rebuild:
+
+```bash
+arduino-cli compile --fqbn $FQBN --output-dir backup/build .                 # back up
+arduino-cli upload --fqbn $FQBN -p $PORT --input-dir backup/build .          # restore
+```
+
+**Copy the whole flash.** This saves whatever is on the XIAO now, including saved settings, even if you don't have its source. `arduino-cli` can't read flash, so this uses the `esptool` (v5) that comes with the `esp32` core:
+
+```bash
+ESPTOOL=$(find "$(arduino-cli config get directories.data)/packages/esp32/tools/esptool_py" \
+  -type f -name esptool | sort -V | tail -1)
+
+# back up all 4 MB
+mkdir -p backup
+"$ESPTOOL" --chip esp32c6 --port $PORT read-flash 0 0x400000 backup/xiao-$(date +%F).bin
+
+# restore: overwrites the whole flash
+"$ESPTOOL" --chip esp32c6 --port $PORT write-flash 0 backup/xiao-2026-12-25.bin
+```
+
+Close the serial monitor first. Both commands restart the XIAO.
+
+Backups contain your WiFi password in plain text. `.gitignore` excludes these files; don't share them.
 
 ### Build and upload: Arduino IDE
 
@@ -115,7 +151,27 @@ TX and RX are crossed:
 
 Power the XIAO from its own USB-C port (charger or power bank). Leave the `VCC` and `VDD` pads on P3 unconnected: their voltage and current ratings are not documented here, and the ESP32-C6 draws high current peaks when WiFi transmits.
 
-### NanoVNA settings
+### NanoVNA settings: DipStick
+
+In `Settings` on the H4:
+
+1. **Serial speed**: press until it shows **115200** (the default is 38400).
+2. **PC link**: press until it shows **Serial port**.
+
+Both are saved as you change them. If your build has no **Serial speed** row, set the speed over USB before changing **PC link**. Open the H4's USB serial port in a terminal and send:
+
+```
+usart_cfg 115200
+saveconfig
+```
+
+While **PC link** is on **Serial port**, USB programs such as NanoVNA-Saver get no answer. Set it back to **USB** to use them.
+
+### NanoVNA settings: DipStick Lite (2.8" NanoVNA-H)
+
+Lite has a **PC link** row but no speed row, and its default speed is 38400. Set **PC link** to **serial port**, then pick 38400 on the bridge (see below). To use another speed, send the `usart_cfg` and `saveconfig` commands above over USB first.
+
+### NanoVNA settings: DiSlord firmware
 
 On the H4 screen:
 
@@ -125,9 +181,13 @@ On the H4 screen:
 
 In SERIAL mode the H4 no longer answers commands over USB. To use NanoVNA-Saver or similar over USB, switch `CONNECTION` back to **USB**.
 
+### UART speed on the bridge
+
+Tap the battery bar and choose **UART speed**. It must match the speed set on the NanoVNA. The change takes effect at once and is kept after a restart.
+
 ## 3. Usage
 
-1. Calibrate the H4 for the range you want to measure. The bridge does not calibrate.
+1. Calibrate the H4 for the range you want to measure. The bridge does not calibrate: it uses the calibration currently loaded on the H4. DipStick loads one per band, so select the same band on the H4 as in the browser.
 2. Power on the H4 and the bridge.
 3. Open `http://nanovna.local`, or the IP address if mDNS doesn't work on your device.
 4. Pick a band, or enter a range in MHz and press **Set**.
@@ -142,6 +202,7 @@ Tap the SWR chart to place a marker. **Ref** freezes the current trace for compa
 | `GET /status` | H4 and bridge status as JSON; `?refresh=1` asks the H4 again |
 | `GET /log?since=<pos>` | UART traffic after `pos`; the next position is in the `X-Pos` header |
 | `POST /set` | Form fields `start`, `stop` (Hz) and `n` (11 to 201 points) |
+| `POST /baud` | Form field `baud` (9600 to 3000000); saved on the bridge |
 
 ```bash
 curl -d 'start=14000000&stop=14350000&n=101' http://nanovna.local/set
@@ -154,11 +215,11 @@ There is no authentication or TLS. Use it on a trusted network and don't expose 
 
 | Symptom | Check |
 |---|---|
-| Page stays on `waiting for NanoVNA...` | H4 on, `CONNECTION` set to `SERIAL`, speed 115200, TX/RX crossed, common ground |
+| Page stays on `waiting for NanoVNA...` | H4 on and set to its serial port (`PC link` or `CONNECTION`), same UART speed on both sides, TX/RX crossed, common ground |
 | `## timeout: check wiring...` in the terminal | Same as above; the terminal shows only `>>` lines when nothing comes back |
-| Garbage characters in the terminal | `SERIAL SPEED` and `BAUD` differ |
+| Only dots or garbage in the terminal | UART speed differs: try the others on the status page. If none works, check that `D7` is on the TX pad and that GND is connected |
 | `## incomplete sweep` | Loose or long wires, poor ground |
-| Works until the H4 is restarted | `SAVE CONFIG` was skipped |
+| Works until the H4 is restarted | `SAVE CONFIG` (or `saveconfig`) was skipped |
 | `STALE: no new sweeps` | H4 turned off, or a wire came loose |
 | `bridge unreachable` | XIAO power and WiFi; look for the fallback access point |
 | `nanovna.local` not found | Use the IP address from the serial monitor or router |

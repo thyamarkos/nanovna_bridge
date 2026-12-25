@@ -27,7 +27,7 @@ footer{text-align:center;color:#999;margin-top:12px}
 <div id="status" hidden>
 <button id="close">Close</button><button id="refresh">Refresh</button>
 <h3>NanoVNA</h3><table id="vnaRows"></table><pre id="vnaInfo"></pre>
-<h3>Bridge</h3><table id="bridgeRows"></table>
+<h3>Bridge</h3><label>UART speed <select id="baud"></select></label><table id="bridgeRows"></table>
 </div>
 <select id="band"></select>
 <input id="f1" type="number" step="any" min="0.01" max="1500"> - <input id="f2" type="number" step="any" min="0.01" max="1500"> MHz
@@ -255,7 +255,10 @@ class Battery {
 }
 
 class StatusView {
+  static SPEEDS = [19200, 38400, 57600, 115200, 230400, 460800, 921600];
   constructor() {
+    for (const v of StatusView.SPEEDS) $('baud').add(new Option(v, v));
+    $('baud').onchange = () => this.setBaud();
     $('bar').onclick = () => this.open();
     $('bar').onkeydown = e => { if (e.key === 'Enter') this.open(); };
     $('close').onclick = () => { $('status').hidden = true; };
@@ -276,16 +279,34 @@ class StatusView {
     const mv = parseInt(d.vbat, 10);
     return d.age_vbat >= 0 && d.age_vbat < 45 && mv > 0 ? new Battery(mv) : null;
   }
+  async setBaud() {
+    $('baud').blur();
+    const res = await fetch('/baud', { method: 'POST', body: new URLSearchParams({ baud: $('baud').value }) });
+    if (!res.ok) alert('The bridge refused this speed');
+  }
+  // Leaves the list alone while the user has it open.
+  showBaud(baud) {
+    const list = $('baud');
+    if (document.activeElement === list) return;
+    if (![...list.options].some(o => o.value === String(baud))) list.add(new Option(baud, baud));
+    list.value = baud;
+  }
+  // DipStick keeps the NanoVNA-D number in "version"; its own is only in "info".
+  firmware(d) {
+    const dt = /\b(DT-[\d.]+|Lite \d[\w.-]*)/.exec(d.info || '');
+    return dt ? `DipStick ${dt[0]} (NanoVNA-D ${d.version || '?'})` : d.version || '--';
+  }
   show(d) {
     const b = this.battery(d);
     this.showBar(b);
     this.rows('vnaRows', {
       'Battery voltage': b ? `${b.volts()} (${b.mv} mV)` : '--',
       'Charge (estimate)': b ? b.percent() + ' %' : '--',
-      'Firmware': d.version || '--', 'Calibration': d.cal || 'none reported',
+      'Firmware': this.firmware(d), 'Calibration': d.cal || 'none reported',
       'Bandwidth': d.bandwidth || '--',
       'Last reply': d.age_vbat < 0 ? 'never' : d.age_vbat + ' s ago' });
     $('vnaInfo').textContent = d.info || 'no info received';
+    this.showBaud(d.baud);
     this.rows('bridgeRows', d.bridge);
   }
   showBar(b) {

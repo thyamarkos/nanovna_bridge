@@ -12,7 +12,7 @@ namespace cfg {
 
   constexpr int      RX_PIN = D7;                  // <- H4 UART_TX
   constexpr int      TX_PIN = D6;                  // -> H4 UART_RX
-  constexpr uint32_t BAUD   = 115200;
+  constexpr uint32_t BAUD   = 115200;              // default; change it on the status page
 
   // H4 rated range. The DiSlord firmware accepts more, but accuracy drops.
   constexpr uint32_t FREQ_MIN = 10000UL;           // 10 kHz
